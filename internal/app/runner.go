@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand"
 	"time"
 
@@ -28,7 +29,7 @@ func Run(ctx context.Context, client *immich.Client, cfg Config) error {
 	}
 
 	if len(album.Assets) > 0 {
-		fmt.Printf("Removing %d assets from album %q...\n", len(album.Assets), album.AlbumName)
+		slog.Info("Removing assets from album", "album", album.AlbumName, "count", len(album.Assets))
 		if err := removeAlbumAssets(ctx, client, cfg.AlbumID, album.Assets); err != nil {
 			return err
 		}
@@ -43,13 +44,13 @@ func Run(ctx context.Context, client *immich.Client, cfg Config) error {
 	}
 
 	chosen := pickRandom(candidates, cfg.Limit)
-	fmt.Printf("Picked %d assets from %d candidates (expanded +/- %d days).\n", len(chosen), len(candidates), delta)
+	slog.Info("Picked assets", "count", len(chosen), "candidates", len(candidates), "expanded_days", delta)
 
 	if err := addAlbumAssets(ctx, client, cfg.AlbumID, chosen); err != nil {
 		return err
 	}
 
-	fmt.Printf("Album %q updated with %d assets.\n", album.AlbumName, len(chosen))
+	slog.Info("Album updated", "album", album.AlbumName, "count", len(chosen))
 	return nil
 }
 
@@ -171,6 +172,8 @@ func searchByDate(ctx context.Context, client *immich.Client, start, end time.Ti
 		}
 		page = next
 	}
+
+	slog.Debug("search", "start", start, "end", end, "count", len(assets))
 
 	return assets, nil
 }

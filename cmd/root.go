@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,18 +20,20 @@ import (
 const Version = "0.1.0"
 
 type Config struct {
-	ServerURL string `mapstructure:"server_url"`
-	APIKey    string `mapstructure:"api_key"`
-	AlbumID   string `mapstructure:"album_id"`
-	AlbumName string `mapstructure:"album_name"`
+	ServerURL string `mapstructure:"server-url"`
+	APIKey    string `mapstructure:"api-key"`
+	AlbumID   string `mapstructure:"album-id"`
+	AlbumName string `mapstructure:"album-name"`
 	Date      string `mapstructure:"date"`
 	Years     int    `mapstructure:"years"`
 	Threshold int    `mapstructure:"threshold"`
 	Limit     int    `mapstructure:"limit"`
-	PageSize  int    `mapstructure:"page_size"`
+	PageSize  int    `mapstructure:"page-size"`
+	LogLevel  string `mapstructure:"log-level"`
 }
 
 var configFile string
+var verbose bool
 
 var rootCmd = &cobra.Command{
 	Use:     "immich-aa",
@@ -41,6 +44,13 @@ var rootCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+
+		if verbose && !isDebugLevel(cfg.LogLevel) {
+			cfg.LogLevel = "debug"
+		}
+
+		configureLogger(cfg.LogLevel)
+		dumpConfig(cfg)
 
 		baseDate, err := parseDate(cfg.Date)
 		if err != nil {
@@ -86,6 +96,7 @@ func init() {
 	cobra.OnInitialize(initConfig)
 
 	rootCmd.PersistentFlags().StringVar(&configFile, "config", "", "config file (default: ~/.config/immich-aa/config.yaml)")
+	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "enable verbose logging (sets log-level=debug)")
 	rootCmd.Flags().String("server-url", "", "Immich server URL")
 	rootCmd.Flags().String("api-key", "", "Immich API key")
 	rootCmd.Flags().String("album-id", "", "Target album ID")
@@ -95,16 +106,20 @@ func init() {
 	rootCmd.Flags().Int("threshold", 0, "Minimum number of assets to select from")
 	rootCmd.Flags().Int("limit", 0, "Number of assets to add to album")
 	rootCmd.Flags().Int("page-size", 0, "Page size for metadata search (max 1000)")
+	rootCmd.Flags().String("log-level", "", "Log level (debug, info, warn, error)")
 
-	bindFlag("server_url", rootCmd.Flags().Lookup("server-url"))
-	bindFlag("api_key", rootCmd.Flags().Lookup("api-key"))
-	bindFlag("album_id", rootCmd.Flags().Lookup("album-id"))
-	bindFlag("album_name", rootCmd.Flags().Lookup("album-name"))
+	bindFlag("server-url", rootCmd.Flags().Lookup("server-url"))
+	bindFlag("api-key", rootCmd.Flags().Lookup("api-key"))
+	bindFlag("album-id", rootCmd.Flags().Lookup("album-id"))
+	bindFlag("album-name", rootCmd.Flags().Lookup("album-name"))
 	bindFlag("date", rootCmd.Flags().Lookup("date"))
 	bindFlag("years", rootCmd.Flags().Lookup("years"))
 	bindFlag("threshold", rootCmd.Flags().Lookup("threshold"))
 	bindFlag("limit", rootCmd.Flags().Lookup("limit"))
-	bindFlag("page_size", rootCmd.Flags().Lookup("page-size"))
+	bindFlag("page-size", rootCmd.Flags().Lookup("page-size"))
+	bindFlag("log-level", rootCmd.Flags().Lookup("log-level"))
+
+	rootCmd.AddCommand(versionCmd())
 }
 
 func bindFlag(key string, flag *pflag.Flag) {
@@ -115,15 +130,16 @@ func bindFlag(key string, flag *pflag.Flag) {
 }
 
 func initConfig() {
-	viper.SetEnvPrefix("IMMICH_AA_")
-	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
+	viper.SetEnvPrefix("IMMICH_AA")
+	viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
 	viper.AutomaticEnv()
 
-	viper.SetDefault("server_url", "http://localhost:2283/api")
+	viper.SetDefault("server-url", "http://localhost:2283/api")
 	viper.SetDefault("years", 2)
 	viper.SetDefault("threshold", 1000)
 	viper.SetDefault("limit", 200)
-	viper.SetDefault("page_size", 1000)
+	viper.SetDefault("page-size", 1000)
+	viper.SetDefault("log-level", "info")
 
 	if configFile != "" {
 		viper.SetConfigFile(configFile)
@@ -177,6 +193,9 @@ func validateConfig(cfg Config) error {
 	if cfg.PageSize <= 0 || cfg.PageSize > 1000 {
 		return errors.New("page_size must be between 1 and 1000")
 	}
+	if _, ok := parseLogLevel(cfg.LogLevel); !ok {
+		return fmt.Errorf("invalid log_level %q", cfg.LogLevel)
+	}
 	return nil
 }
 
@@ -203,11 +222,11 @@ func parseDate(value string) (time.Time, error) {
 }
 
 func defaultConfigDir() (string, error) {
-	dir, err := os.UserConfigDir()
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "immich-aa"), nil
+	return filepath.Join(home, ".config", "immich-aa"), nil
 }
 
 func findAlbumID(ctx context.Context, client *immich.Client, name string) (string, error) {
@@ -221,4 +240,62 @@ func findAlbumID(ctx context.Context, client *immich.Client, name string) (strin
 		}
 	}
 	return "", fmt.Errorf("album %q not found", name)
+}
+
+func versionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the version",
+		Run: func(cmd *cobra.Command, args []string) {
+			cmd.Println(Version)
+		},
+	}
+}
+
+func configureLogger(levelName string) {
+	level, ok := parseLogLevel(levelName)
+	if !ok {
+		level = slog.LevelInfo
+	}
+
+	handler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level})
+	slog.SetDefault(slog.New(handler))
+}
+
+func parseLogLevel(levelName string) (slog.Level, bool) {
+	switch strings.ToLower(strings.TrimSpace(levelName)) {
+	case "debug":
+		return slog.LevelDebug, true
+	case "info", "":
+		return slog.LevelInfo, true
+	case "warn", "warning":
+		return slog.LevelWarn, true
+	case "error":
+		return slog.LevelError, true
+	default:
+		return slog.LevelInfo, false
+	}
+}
+
+func isDebugLevel(levelName string) bool {
+	level, ok := parseLogLevel(levelName)
+	if !ok {
+		return false
+	}
+	return level <= slog.LevelDebug
+}
+
+func dumpConfig(cfg Config) {
+	slog.Debug("config",
+		"server_url", cfg.ServerURL,
+		"album_id", cfg.AlbumID,
+		"album_name", cfg.AlbumName,
+		"date", cfg.Date,
+		"years", cfg.Years,
+		"threshold", cfg.Threshold,
+		"limit", cfg.Limit,
+		"page_size", cfg.PageSize,
+		"log_level", cfg.LogLevel,
+		"api_key_set", cfg.APIKey != "",
+	)
 }
