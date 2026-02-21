@@ -1,0 +1,53 @@
+# Binaries
+immich-aa
+immich-aa-*
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test binary
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Dependency directories
+vendor/
+
+# Tickets
+.tickets/
+
+# Workspaces
+trees/
+
+# Go workspace file
+go.work
+
+# Environment variables
+.env
+.env.local
+.autoenv*
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+dist/
+build/
+
+# Temp files
+tmp/
