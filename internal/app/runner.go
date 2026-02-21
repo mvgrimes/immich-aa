@@ -14,12 +14,15 @@ import (
 const batchSize = 500
 
 type Config struct {
-	AlbumID   string
-	BaseDate  time.Time
-	Years     int
-	Threshold int
-	Limit     int
-	PageSize  int
+	AlbumID          string
+	BaseDate         time.Time
+	Years            int
+	Threshold        int
+	Limit            int
+	PageSize         int
+	IncludeToday     bool
+	IncludeYesterday bool
+	IncludeTomorrow  bool
 }
 
 func Run(ctx context.Context, client *immich.Client, cfg Config) error {
@@ -91,6 +94,22 @@ func gatherCandidates(ctx context.Context, client *immich.Client, cfg Config) ([
 	baseYear := cfg.BaseDate.Year()
 
 	found := map[string]struct{}{}
+	if cfg.IncludeToday {
+		if err := addAnyYearDay(ctx, client, found, cfg.BaseDate, 0, cfg.PageSize); err != nil {
+			return nil, 0, err
+		}
+	}
+	if cfg.IncludeYesterday {
+		if err := addAnyYearDay(ctx, client, found, cfg.BaseDate, -1, cfg.PageSize); err != nil {
+			return nil, 0, err
+		}
+	}
+	if cfg.IncludeTomorrow {
+		if err := addAnyYearDay(ctx, client, found, cfg.BaseDate, 1, cfg.PageSize); err != nil {
+			return nil, 0, err
+		}
+	}
+
 	delta := 0
 	for len(found) < cfg.Threshold {
 		offsets := []int{0}
@@ -111,15 +130,7 @@ func gatherCandidates(ctx context.Context, client *immich.Client, cfg Config) ([
 					return nil, delta, err
 				}
 
-				for _, asset := range assets {
-					if asset.ID == "" {
-						continue
-					}
-					if _, exists := found[asset.ID]; !exists {
-						found[asset.ID] = struct{}{}
-						addedThisRound++
-					}
-				}
+				addedThisRound += addAssets(found, assets)
 			}
 		}
 
@@ -139,6 +150,40 @@ func gatherCandidates(ctx context.Context, client *immich.Client, cfg Config) ([
 		ids = append(ids, id)
 	}
 	return ids, delta, nil
+}
+
+func addAnyYearDay(ctx context.Context, client *immich.Client, found map[string]struct{}, baseDate time.Time, dayOffset int, pageSize int) error {
+	const earliestYear = 1970
+	currentYear := time.Now().Year()
+	loc := baseDate.Location()
+
+	for year := currentYear; year >= earliestYear; year-- {
+		date := time.Date(year, baseDate.Month(), baseDate.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, dayOffset)
+		start := date
+		end := date.AddDate(0, 0, 1)
+
+		assets, err := searchByDate(ctx, client, start, end, pageSize)
+		if err != nil {
+			return err
+		}
+		addAssets(found, assets)
+	}
+	return nil
+}
+
+func addAssets(found map[string]struct{}, assets []immich.Asset) int {
+	added := 0
+	for _, asset := range assets {
+		if asset.ID == "" {
+			continue
+		}
+		if _, exists := found[asset.ID]; exists {
+			continue
+		}
+		found[asset.ID] = struct{}{}
+		added++
+	}
+	return added
 }
 
 func searchByDate(ctx context.Context, client *immich.Client, start, end time.Time, pageSize int) ([]immich.Asset, error) {

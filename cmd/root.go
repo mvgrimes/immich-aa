@@ -20,16 +20,19 @@ import (
 const Version = "0.1.0"
 
 type Config struct {
-	ServerURL string `mapstructure:"server-url"`
-	APIKey    string `mapstructure:"api-key"`
-	AlbumID   string `mapstructure:"album-id"`
-	AlbumName string `mapstructure:"album-name"`
-	Date      string `mapstructure:"date"`
-	Years     int    `mapstructure:"years"`
-	Threshold int    `mapstructure:"threshold"`
-	Limit     int    `mapstructure:"limit"`
-	PageSize  int    `mapstructure:"page-size"`
-	LogLevel  string `mapstructure:"log-level"`
+	ServerURL        string `mapstructure:"server-url"`
+	APIKey           string `mapstructure:"api-key"`
+	AlbumID          string `mapstructure:"album-id"`
+	AlbumName        string `mapstructure:"album-name"`
+	Date             string `mapstructure:"date"`
+	Years            int    `mapstructure:"years"`
+	Threshold        int    `mapstructure:"threshold"`
+	Limit            int    `mapstructure:"limit"`
+	PageSize         int    `mapstructure:"page-size"`
+	LogLevel         string `mapstructure:"log-level"`
+	IncludeToday     bool   `mapstructure:"include-today"`
+	IncludeYesterday bool   `mapstructure:"include-yesterday"`
+	IncludeTomorrow  bool   `mapstructure:"include-tomorrow"`
 }
 
 var configFile string
@@ -71,12 +74,15 @@ var rootCmd = &cobra.Command{
 		}
 
 		runCfg := app.Config{
-			AlbumID:   albumID,
-			BaseDate:  baseDate,
-			Years:     cfg.Years,
-			Threshold: cfg.Threshold,
-			Limit:     cfg.Limit,
-			PageSize:  cfg.PageSize,
+			AlbumID:          albumID,
+			BaseDate:         baseDate,
+			Years:            cfg.Years,
+			Threshold:        cfg.Threshold,
+			Limit:            cfg.Limit,
+			PageSize:         cfg.PageSize,
+			IncludeToday:     cfg.IncludeToday,
+			IncludeYesterday: cfg.IncludeYesterday,
+			IncludeTomorrow:  cfg.IncludeTomorrow,
 		}
 
 		ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
@@ -107,6 +113,9 @@ func init() {
 	rootCmd.Flags().Int("limit", 0, "Number of assets to add to album")
 	rootCmd.Flags().Int("page-size", 0, "Page size for metadata search (max 1000)")
 	rootCmd.Flags().String("log-level", "", "Log level (debug, info, warn, error)")
+	rootCmd.Flags().Bool("include-today", false, "Include all assets from this day-of-year across any year")
+	rootCmd.Flags().Bool("include-yesterday", false, "Include all assets from yesterday's day-of-year across any year")
+	rootCmd.Flags().Bool("include-tomorrow", false, "Include all assets from tomorrow's day-of-year across any year")
 
 	bindFlag("server-url", rootCmd.Flags().Lookup("server-url"))
 	bindFlag("api-key", rootCmd.Flags().Lookup("api-key"))
@@ -118,6 +127,9 @@ func init() {
 	bindFlag("limit", rootCmd.Flags().Lookup("limit"))
 	bindFlag("page-size", rootCmd.Flags().Lookup("page-size"))
 	bindFlag("log-level", rootCmd.Flags().Lookup("log-level"))
+	bindFlag("include-today", rootCmd.Flags().Lookup("include-today"))
+	bindFlag("include-yesterday", rootCmd.Flags().Lookup("include-yesterday"))
+	bindFlag("include-tomorrow", rootCmd.Flags().Lookup("include-tomorrow"))
 
 	rootCmd.AddCommand(versionCmd())
 }
@@ -140,6 +152,9 @@ func initConfig() {
 	viper.SetDefault("limit", 200)
 	viper.SetDefault("page-size", 1000)
 	viper.SetDefault("log-level", "info")
+	viper.SetDefault("include-today", true)
+	viper.SetDefault("include-yesterday", false)
+	viper.SetDefault("include-tomorrow", false)
 
 	if configFile != "" {
 		viper.SetConfigFile(configFile)
@@ -296,6 +311,9 @@ func dumpConfig(cfg Config) {
 		"limit", cfg.Limit,
 		"page_size", cfg.PageSize,
 		"log_level", cfg.LogLevel,
+		"include_today", cfg.IncludeToday,
+		"include_yesterday", cfg.IncludeYesterday,
+		"include_tomorrow", cfg.IncludeTomorrow,
 		"api_key_set", cfg.APIKey != "",
 	)
 }
