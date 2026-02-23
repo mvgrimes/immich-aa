@@ -31,13 +31,6 @@ func Run(ctx context.Context, client *immich.Client, cfg Config) error {
 		return err
 	}
 
-	if len(album.Assets) > 0 {
-		slog.Info("Removing assets from album", "album", album.AlbumName, "count", len(album.Assets))
-		if err := removeAlbumAssets(ctx, client, cfg.AlbumID, album.Assets); err != nil {
-			return err
-		}
-	}
-
 	candidates, delta, err := gatherCandidates(ctx, client, cfg)
 	if err != nil {
 		return err
@@ -48,6 +41,13 @@ func Run(ctx context.Context, client *immich.Client, cfg Config) error {
 
 	chosen := pickRandom(candidates, cfg.Limit)
 	slog.Info("Picked assets", "count", len(chosen), "candidates", len(candidates), "expanded_days", delta)
+
+	if len(album.Assets) > 0 {
+		slog.Info("Removing assets from album", "album", album.AlbumName, "count", len(album.Assets))
+		if err := removeAlbumAssets(ctx, client, cfg.AlbumID, album.Assets); err != nil {
+			return err
+		}
+	}
 
 	if err := addAlbumAssets(ctx, client, cfg.AlbumID, chosen); err != nil {
 		return err
